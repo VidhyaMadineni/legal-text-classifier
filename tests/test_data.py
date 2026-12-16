@@ -48,6 +48,18 @@ def test_model_input_with_and_without_title():
     assert data.model_input(df, with_title=True) == ["A v B || the passage"]
 
 
+def test_crop_keeps_short_text_and_centres_on_citation():
+    assert data.crop_around_citation("Smith v Jones", "short text", chars=100) == "short text"
+    text = "a" * 500 + " as held in Smith v Jones, which we applied " + "b" * 500
+    out = data.crop_around_citation("Smith v Jones [2001] HCA 1", text, chars=100)
+    assert len(out) == 100 and "smith" in out.lower()
+    # citation not found -> the start of the passage
+    assert data.crop_around_citation("Nobody v Here", text, chars=50) == text[:50]
+    # citation near the end -> window still full length
+    end = "c" * 300 + " Smith v Jones"
+    assert len(data.crop_around_citation("Smith v Jones", end, chars=100)) == 100
+
+
 def test_load_drops_empty_text(tmp_path):
     p = tmp_path / "d.csv"
     pd.DataFrame({

@@ -82,6 +82,23 @@ def load_with_splits(path=config.DATA_CSV, splits_path=config.SPLITS_CSV) -> pd.
     return df
 
 
+def crop_around_citation(title: str, text: str, chars: int = 2000) -> str:
+    """Keep about `chars` characters of the passage centred on the first mention of the cited case.
+
+    Transformers read at most 512 tokens (~2,000 characters); 34% of passages are longer. The words that show how a case is
+    treated ("applied", "followed", "distinguished") sit next to its citation, so a window around the citation keeps them,
+    where cutting at the start may not. The first party's name (text before " v ") is searched; it is found in 98.9% of rows.
+    """
+    if len(text) <= chars:
+        return text
+    party = title.split(" v ")[0].strip().lower()[:25]
+    pos = text.lower().find(party) if party else -1
+    if pos < 0:
+        return text[:chars]
+    start = max(0, min(pos - chars // 2, len(text) - chars))
+    return text[start: start + chars]
+
+
 def model_input(df: pd.DataFrame, with_title: bool) -> list[str]:
     """Text the model reads. with_title adds the cited case's name, so the model knows WHICH citation the label is about."""
     if with_title:

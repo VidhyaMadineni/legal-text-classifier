@@ -5,7 +5,7 @@ it, **apply** it, **follow** it, **distinguish** it, and so on. This project pre
 around the citation.
 
 **Status: in progress.** Done so far: data loading, a leak-free train / validation / test split, one shared evaluation,
-baselines. Next: sentence-embedding features, then fine-tuning a transformer on a GPU.
+baselines, frozen embeddings, a first fine-tuned transformer (Legal-BERT). Running now: a long-input model (ModernBERT).
 
 ## Results so far (test split, 3,132 rows; settings chosen on the validation split only)
 
@@ -16,9 +16,18 @@ baselines. Next: sentence-embedding features, then fine-tuning a transformer on 
 | TF-IDF (word 1-2 grams) + logistic regression | 0.359 | 0.511 | 0.514 |
 | **TF-IDF (word 1-2 grams) + linear SVM** | **0.382** | 0.503 | 0.509 |
 | same two models, cited case name added to the text | 0.351 / 0.371 | | |
+| Frozen bge-small embeddings + logistic regression (text only / with case name) | 0.190 / 0.207 | 0.255 / 0.257 | 0.224 / 0.226 |
+| Fine-tuned Legal-BERT (first 512 tokens, class-weighted loss, 4 epochs, RTX 5060, 32 min) | 0.326 | 0.466 | 0.460 |
 
 - Both linear models use `class_weight="balanced"`, so rare classes are not ignored; C was picked on validation macro-F1.
 - Adding the cited case's name did not help: the name says which case is cited, not how it is treated.
+- The fine-tuned Legal-BERT did **not** beat the TF-IDF linear SVM (0.326 vs 0.382). Its validation score was still
+  rising at epoch 4 (0.271, 0.334, 0.353, 0.373), so it was not fully trained. One likely reason: it reads only the first
+  512 tokens, and 34% of the passages are longer. The words that show the treatment ("applied", "followed", ...) are spread
+  across the whole passage: keeping only the first 2,000 characters, or a window around the citation, keeps about half of
+  them (measured on the real data). Next run: ModernBERT-base, which reads up to 1,536 tokens (about 95% of passages).
+- Frozen embeddings scored lowest (0.190): one general-purpose vector per passage loses the wording that separates
+  "applied" from "considered".
 - Per class (linear SVM): cited 0.67, referred to 0.42, applied 0.30, followed 0.31, considered 0.31, discussed 0.30,
   distinguished 0.27, related 0.33, approved 0.15, affirmed 0.76. Most mistakes go to "cited": 25-50% of every other
   class (except affirmed) is predicted as "cited" (left column below). "Affirmed" is easy (0.89 recall) because those
@@ -70,6 +79,8 @@ exactly the same rows.
 pip install -r requirements.txt && pip install -e .
 python -m legalclf.data         # makes data/splits.csv (already committed)
 python -m legalclf.baselines    # floors + TF-IDF models -> results/level01_table.md, MLflow runs
+python -m legalclf.embed        # frozen embeddings + logistic regression (uses the GPU if there is one)
+python -m legalclf.finetune --model nlpaueb/legal-bert-base-uncased   # fine-tune (needs torch + transformers + a GPU)
 pytest -q
 ```
 
@@ -77,8 +88,10 @@ pytest -q
 
 ```
 src/legalclf/  config.py  data.py (load, group split)  evaluate.py (one evaluation for all models)  tracking.py (MLflow)
-               baselines.py (floors, TF-IDF + linear models)
-results/       level01_table.md, figures/
+               baselines.py (floors, TF-IDF + linear models)  embed.py (frozen bge-small + logistic regression)
+               finetune.py (fine-tune a transformer, GPU)
+space/         Gradio demo for a Hugging Face Space
+results/       level01_table.md, level2_table.md, figures/
 tests/         unit tests on small made-up data
 data/          README.md (source), splits.csv
 ```

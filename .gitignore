@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Everything local stays inside this folder and out of git
+.cache/
+.tmp/
+.local_env.sh
+.env
+
+# Dataset (68 MB, Kaggle): see data/README.md. The split ids (data/splits.csv) ARE committed.
+data/*.csv
+!data/splits.csv
+
+# Experiment tracking + trained models (results tables in results/*.md are committed)
+mlruns/
+models/
+results/*.json
+results/*.png
+!results/figures/*.png

@@ -45,7 +45,9 @@ if st.button("Classify", type="primary") and text.strip():
         out = load().predict(title, text)
     avg = pd.Series(out["average"]).sort_values(ascending=False)
     st.subheader(f"Most likely: {avg.index[0]} ({avg.iloc[0]:.0%})")
-    st.bar_chart(avg.head(5), horizontal=True, x_label="probability")
+    top = (avg.head(5) * 100).rename_axis("treatment").reset_index(name="probability")
+    st.dataframe(top, hide_index=True, use_container_width=True, column_config={
+        "probability": st.column_config.ProgressColumn("probability", format="%.0f%%", min_value=0, max_value=100)})
     with st.expander("Each model on its own"):
         st.dataframe(pd.DataFrame(out).sort_values("average", ascending=False).style.format("{:.1%}"))
 elif not text.strip():

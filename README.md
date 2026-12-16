@@ -10,7 +10,7 @@ for a tuned TF-IDF linear SVM and 0.065 for always answering "cited". The gain o
 (bootstrap interval below), and the write-up says so.
 
 **Model:** [huggingface.co/Vidhyamadineni/legal-citation-classifier](https://huggingface.co/Vidhyamadineni/legal-citation-classifier)
-(fine-tuned weights, ONNX export, TF-IDF model, model card). **Demo:** Streamlit app in `demo/` (live link coming).
+(fine-tuned weights, ONNX export, TF-IDF model, model card). **Live demo:** [vidhya-legal-citation-classifier.streamlit.app](https://vidhya-legal-citation-classifier.streamlit.app/) (code in `demo/`; first load takes about a minute).
 
 ## Results (test split, 3,132 rows; every setting chosen on the validation split only)
 

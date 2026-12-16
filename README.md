@@ -4,10 +4,12 @@ When an Australian court judgment cites an earlier case, it treats that case in 
 it, **apply** it, **follow** it, **distinguish** it, and so on. This project predicts that treatment from the passage
 around the citation.
 
-**Status: in progress.** Done so far: data loading, a leak-free train / validation / test split, one shared evaluation,
-baselines, frozen embeddings, a first fine-tuned transformer (Legal-BERT). Running now: a long-input model (ModernBERT).
+**In short:** a leak-free grouped split, baselines, frozen embeddings, two fine-tuned transformers (Legal-BERT, ModernBERT)
+and an average of a transformer with TF-IDF. Best test macro-F1: **0.395** (ModernBERT + TF-IDF average), against 0.382
+for a tuned TF-IDF linear SVM and 0.065 for always answering "cited". The gain over TF-IDF is small and not certain
+(bootstrap interval below), and the write-up says so.
 
-## Results so far (test split, 3,132 rows; settings chosen on the validation split only)
+## Results (test split, 3,132 rows; every setting chosen on the validation split only)
 
 | Model | macro-F1 | weighted-F1 | accuracy |
 |---|---|---|---|
@@ -18,14 +20,25 @@ baselines, frozen embeddings, a first fine-tuned transformer (Legal-BERT). Runni
 | same two models, cited case name added to the text | 0.351 / 0.371 | | |
 | Frozen bge-small embeddings + logistic regression (text only / with case name) | 0.190 / 0.207 | 0.255 / 0.257 | 0.224 / 0.226 |
 | Fine-tuned Legal-BERT (first 512 tokens, class-weighted loss, 4 epochs, RTX 5060, 32 min) | 0.326 | 0.466 | 0.460 |
+| Fine-tuned ModernBERT-base (up to 1,536 tokens, class-weighted loss, best of 5 epochs, RTX 5060, 100 min) | 0.374 | 0.496 | 0.500 |
+| **Average: 0.3 x ModernBERT + 0.7 x TF-IDF logistic regression (probabilities)** | **0.395** | **0.528** | **0.536** |
+
+Validation macro-F1 (what every choice was made on): TF-IDF SVM 0.421, ModernBERT 0.431, average 0.460.
+
+**Is the difference real?** Test macro-F1 minus the linear SVM's, resampling whole groups of the test split 1,000 times
+(95% interval): ModernBERT -0.010 [-0.056, +0.039]; average +0.012 [-0.023, +0.050], better in 73% of resamples. So on
+this test set the transformer alone is level with TF-IDF, and the average is probably a little better but not certainly.
 
 - Both linear models use `class_weight="balanced"`, so rare classes are not ignored; C was picked on validation macro-F1.
 - Adding the cited case's name did not help: the name says which case is cited, not how it is treated.
-- The fine-tuned Legal-BERT did **not** beat the TF-IDF linear SVM (0.326 vs 0.382). Its validation score was still
-  rising at epoch 4 (0.271, 0.334, 0.353, 0.373), so it was not fully trained. One likely reason: it reads only the first
-  512 tokens, and 34% of the passages are longer. The words that show the treatment ("applied", "followed", ...) are spread
-  across the whole passage: keeping only the first 2,000 characters, or a window around the citation, keeps about half of
-  them (measured on the real data). Next run: ModernBERT-base, which reads up to 1,536 tokens (about 95% of passages).
+- Legal-BERT (0.326) was below TF-IDF. It reads only the first 512 tokens, and 34% of the passages are longer; the words
+  that show the treatment ("applied", "followed", ...) are spread across the whole passage, and keeping only the first
+  2,000 characters, or a window around the citation, keeps about half of them (measured on the real data). Its validation
+  score was also still rising at epoch 4 (0.271, 0.334, 0.353, 0.373).
+- ModernBERT reads up to 1,536 tokens (about 95% of passages) and closed most of that gap: validation 0.266, 0.345, 0.405,
+  0.431, 0.422 over 5 epochs (epoch 4 kept). It is better than TF-IDF on "distinguished" (0.40 vs 0.27) and "related"
+  (0.45 vs 0.33), worse on "affirmed" (0.54 vs 0.76), where one word in the passage is enough and TF-IDF finds it.
+  Because the two models make different mistakes, their average beats both; the weight (0.3) was picked on validation.
 - Frozen embeddings scored lowest (0.190): one general-purpose vector per passage loses the wording that separates
   "applied" from "considered".
 - Per class (linear SVM): cited 0.67, referred to 0.42, applied 0.30, followed 0.31, considered 0.31, discussed 0.30,
@@ -34,6 +47,28 @@ baselines, frozen embeddings, a first fine-tuned transformer (Legal-BERT). Runni
   passages usually say "affirmed" outright.
 
 ![Confusion matrix, linear SVM](results/figures/l1_linearsvc_confusion.png)
+
+![Confusion matrix, ModernBERT + TF-IDF average](results/figures/l3_ensemble_confusion.png)
+
+## What the mistakes look like (ModernBERT, test split)
+
+1,565 of 3,132 test passages are wrong. Reading them:
+
+- **The classes overlap.** 66% of the mistakes involve "cited" (as the true or the predicted class), and 45% are swaps
+  among cited / referred to / applied. Many of these passages read the same way: "The test for leave to appeal is well
+  established: *Décor Corp v Dart* ..." is labelled "referred to"; the model said "applied", and a reader could too. The
+  label is the judgment's own classification of the citation, and the passage does not always show it.
+- **Long passages are harder:** accuracy 0.52 for passages up to 2,000 characters, 0.46 for longer ones (35% of test).
+- **The model is over-confident:** 39% of its wrong answers have a confidence of 0.8 or more. Its probabilities should
+  not be read as certainty without calibration.
+- **Rare classes stay weak:** "approved" (108 rows in all) scores about 0.1 with every model.
+
+## Limits
+
+- One test split of 3,132 rows; small differences (about 0.01-0.02 macro-F1) are within the bootstrap noise.
+- ModernBERT was trained once (one seed); a second seed could move it by about as much as the gaps above.
+- The best TF-IDF settings sit at the edge of the C grid (logistic regression C=10, SVM C=1).
+- Federal Court of Australia judgments from 2006-2009 only; not tested on other courts or other countries.
 
 Every run (parameters, validation and test scores, per-class F1, confusion matrix) is logged with MLflow
 (`mlflow ui --backend-store-uri sqlite:///mlflow.db`).
@@ -81,6 +116,9 @@ python -m legalclf.data         # makes data/splits.csv (already committed)
 python -m legalclf.baselines    # floors + TF-IDF models -> results/level01_table.md, MLflow runs
 python -m legalclf.embed        # frozen embeddings + logistic regression (uses the GPU if there is one)
 python -m legalclf.finetune --model nlpaueb/legal-bert-base-uncased   # fine-tune (needs torch + transformers + a GPU)
+python -m legalclf.finetune --model answerdotai/ModernBERT-base --max-len 1536 --epochs 5 --batch 4 --accum 4 --lr 5e-5
+python -m legalclf.predict_errors --model-dir models/<run> --max-len 1536   # val/test predictions, one row per passage
+python -m legalclf.ensemble --pred results/<run>    # average with TF-IDF, weight on validation, bootstrap vs the SVM
 pytest -q
 ```
 
@@ -89,9 +127,10 @@ pytest -q
 ```
 src/legalclf/  config.py  data.py (load, group split)  evaluate.py (one evaluation for all models)  tracking.py (MLflow)
                baselines.py (floors, TF-IDF + linear models)  embed.py (frozen bge-small + logistic regression)
-               finetune.py (fine-tune a transformer, GPU)
+               finetune.py (fine-tune a transformer, GPU)  predict_errors.py (predictions for error analysis)
+               ensemble.py (transformer + TF-IDF average, group bootstrap)
 space/         Gradio demo for a Hugging Face Space
-results/       level01_table.md, level2_table.md, figures/
+results/       level01_table.md, level2_table.md, level3_table.md, figures/
 tests/         unit tests on small made-up data
 data/          README.md (source), splits.csv
 ```

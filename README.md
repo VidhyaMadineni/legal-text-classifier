@@ -9,6 +9,9 @@ and an average of a transformer with TF-IDF. Best test macro-F1: **0.395** (Mode
 for a tuned TF-IDF linear SVM and 0.065 for always answering "cited". The gain over TF-IDF is small and not certain
 (bootstrap interval below), and the write-up says so.
 
+**Model:** [huggingface.co/Vidhyamadineni/legal-citation-classifier](https://huggingface.co/Vidhyamadineni/legal-citation-classifier)
+(fine-tuned weights, ONNX export, TF-IDF model, model card). **Demo:** Streamlit app in `demo/` (live link coming).
+
 ## Results (test split, 3,132 rows; every setting chosen on the validation split only)
 
 | Model | macro-F1 | weighted-F1 | accuracy |
@@ -119,6 +122,8 @@ python -m legalclf.finetune --model nlpaueb/legal-bert-base-uncased   # fine-tun
 python -m legalclf.finetune --model answerdotai/ModernBERT-base --max-len 1536 --epochs 5 --batch 4 --accum 4 --lr 5e-5
 python -m legalclf.predict_errors --model-dir models/<run> --max-len 1536   # val/test predictions, one row per passage
 python -m legalclf.ensemble --pred results/<run>    # average with TF-IDF, weight on validation, bootstrap vs the SVM
+python -m legalclf.export_onnx --model-dir models/<run>   # ONNX for the CPU demo (+ int8 try, checked against fp32)
+streamlit run demo/streamlit_app.py                         # demo (pip install -r demo/requirements.txt; no PyTorch)
 pytest -q
 ```
 
@@ -129,8 +134,18 @@ src/legalclf/  config.py  data.py (load, group split)  evaluate.py (one evaluati
                baselines.py (floors, TF-IDF + linear models)  embed.py (frozen bge-small + logistic regression)
                finetune.py (fine-tune a transformer, GPU)  predict_errors.py (predictions for error analysis)
                ensemble.py (transformer + TF-IDF average, group bootstrap)
-space/         Gradio demo for a Hugging Face Space
+               export_onnx.py (ONNX export + int8 check)
+demo/          Streamlit demo: ONNX Runtime + tokenizers + TF-IDF, CPU only (predictor.py has the model code)
 results/       level01_table.md, level2_table.md, level3_table.md, figures/
 tests/         unit tests on small made-up data
 data/          README.md (source), splits.csv
 ```
+
+## Demo, and why it runs ONNX
+
+The demo runs on a free CPU host with limited memory, so it does not load PyTorch: the fine-tuned model is exported to
+ONNX (`legalclf.export_onnx`), whose outputs match PyTorch to within 3e-5, and run with ONNX Runtime; the text is split with
+the small `tokenizers` library (same token ids as the training tokenizer, checked). On 150 test passages the demo's
+labels match the pipeline's average on every row; it uses about 0.9 GB of memory and 1-2 s per passage. Shrinking the
+model to int8 (151 MB instead of 599 MB) was tried and rejected: it changed the predicted class on about a third of the
+passages (agreement 0.62-0.68 across four quantisation settings).

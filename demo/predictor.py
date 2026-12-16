@@ -34,7 +34,8 @@ class Predictor:
         cfg = json.loads((folder / "config.json").read_text(encoding="utf-8"))
         self.labels = [cfg["id2label"][str(i)] for i in range(len(cfg["id2label"]))]
         self.tok = Tokenizer.from_file(str(folder / "tokenizer.json"))
-        self.tok.no_padding()
+        if hasattr(self.tok, "no_padding"):  # one passage at a time: never pad
+            self.tok.no_padding()
         self.tok.enable_truncation(MAX_LEN, strategy="only_second")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 2

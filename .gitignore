@@ -18,6 +18,7 @@ data/*.csv
 
 # Experiment tracking + trained models (results tables in results/*.md are committed)
 mlruns/
+mlflow.db
 models/
 results/*.json
 results/*.png

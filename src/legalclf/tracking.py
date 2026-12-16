@@ -1,4 +1,5 @@
-"""MLflow logging. The tracking store is always the project's own mlruns/ folder."""
+"""MLflow logging. Runs go to the project's own mlflow.db (SQLite); artifacts (plots) to mlruns/. View: mlflow ui
+--backend-store-uri sqlite:///mlflow.db"""
 
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ EXPERIMENT = "legal-citation-classifier"
 def log_run(name: str, params: dict, val: dict, test: dict | None = None, artifacts: tuple[Path, ...] = ()) -> None:
     import mlflow
 
-    mlflow.set_tracking_uri((config.ROOT / "mlruns").as_uri())
+    mlflow.set_tracking_uri("sqlite:///" + (config.ROOT / "mlflow.db").as_posix())
+    if mlflow.get_experiment_by_name(EXPERIMENT) is None:
+        mlflow.create_experiment(EXPERIMENT, artifact_location=(config.ROOT / "mlruns").as_uri())
     mlflow.set_experiment(EXPERIMENT)
     with mlflow.start_run(run_name=name):
         mlflow.log_params(params)
